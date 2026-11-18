@@ -114,7 +114,7 @@ mvn test                    # 运行单测
 mvn -pl agent-web -am package -DskipTests   # 打包
 ```
 核心配置：`web/app/agent-web/src/main/resources/application.yml`
-- `core.orchestrator-mode`: `reactor`（默认）/ `langgraph`
+- `core.orchestrator-mode`: `reactor`（默认）/ `langgraph` / `thin`
 - `core.subagent-enabled`: 是否启用隔离子代理
 - `model.context-threshold`: 上下文压缩阈值
 
@@ -182,6 +182,16 @@ cd web/app && mvn -o test
         └─ 未达成(未超上限) → 记忆管理(K: 压缩+沉淀) → 回 B 再分析
 安全阀(N): 最大迭代/回合/token → 强制结束并总结
 ```
+
+### 双层主循环结构
+
+主循环分**内外两层**：内层 `ReactEngine` 是最小 REACT 步循环（PLAN 12 / ACT 30 步 —— 调模型 → 派发工具（只读并行、写串行、按序回灌）→ 回填观察，直到模型不再请求工具）；外层 `AgentOrchestrator` 是收敛迭代（默认 5 轮 —— 安全阀 → PLAN 分析 → 执行分支 → 客观验证 → 达成度判定 → 压缩沉淀并带 `continueGoal` 回环）。拆解、验证、记忆、预算、早停、熔断全部下沉到 `core.runtime` 厚运行时，主循环只消费它们。
+
+外层编排实现可切换：`reactor`（默认）/ `langgraph` / `thin`（薄主循环灰度模式）；三者共用 `RuntimeSessionFactory`、`AgentRuntime`、`MiddlewareChain` 与模型网关等运行时组件。
+
+![Lucky Agent 双层主循环结构](docs/dual-loop-architecture.png)
+
+> 可编辑源文件：[`docs/dual-loop-architecture.svg`](./docs/dual-loop-architecture.svg)
 
 ### 核心执行流程图（薄循环 + 厚护甲）
 
