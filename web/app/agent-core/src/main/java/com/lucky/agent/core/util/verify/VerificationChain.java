@@ -71,7 +71,34 @@ public class VerificationChain {
             failures.forEach(f -> sb.append("\n- ").append(f.detail()));
             return new VerificationVerdict(false, verdict.summary(), sb.toString(), verdict.evidence());
         }
+
+        // 证据缺口：计划声明了 verify，但全部被跳过（权限不足 / 环境不支持）——
+        // 「无法验证」不等于「已验证通过」。此前该场景会直接采信主观 done，导致
+        // 「没有任何客观证据却判定达成」。降级为未达成，由早停策略在低置信时转 ASK。
+        if (declaredVerify(plan) && allObjectiveSkipped(evidence) && verdict.done()) {
+            log.info("计划声明了客观校验但全部跳过，拒绝判定达成：session={}", ctx.sessionId());
+            publisher.publish(ctx.sessionId(), AgentEvent.thought(ctx.sessionId(),
+                    "【验证】本轮声明的客观校验全部被跳过（无法验证），不能据此判定达成。"));
+            StringBuilder sb = new StringBuilder(verdict.continueGoal());
+            sb.append("\n【证据缺口：以下几项无法客观验证，需补齐证据或由用户确认】");
+            evidence.stream().filter(VerificationResult::skipped)
+                    .forEach(r -> sb.append("\n- ").append(r.verifier()).append("：").append(r.detail()));
+            return new VerificationVerdict(false, verdict.summary(), sb.toString(), verdict.evidence());
+        }
         return verdict;
+    }
+
+    /** 计划中是否至少有一处声明了客观校验。 */
+    private boolean declaredVerify(Plan plan) {
+        return plan != null && plan.steps() != null
+                && plan.steps().stream().anyMatch(s -> s != null && s.verify() != null);
+    }
+
+    /** 是否存在客观证据，且全部是「跳过」（没有一条真正通过或失败）。 */
+    private boolean allObjectiveSkipped(List<VerificationResult> evidence) {
+        List<VerificationResult> objective = evidence.stream()
+                .filter(VerificationResult::objective).toList();
+        return !objective.isEmpty() && objective.stream().allMatch(VerificationResult::skipped);
     }
 
     /** D: 逐步骤跑客观验证器。 */

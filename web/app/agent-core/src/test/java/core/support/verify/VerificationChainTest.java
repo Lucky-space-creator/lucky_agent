@@ -143,6 +143,33 @@ class VerificationChainTest {
     }
 
     @Test
+    void testAllObjectiveSkipped_RejectsSubjectiveDone() {
+        ObjectiveVerifier skippedVerifier = mock(ObjectiveVerifier.class);
+        when(skippedVerifier.supports(any(), any())).thenReturn(true);
+        when(skippedVerifier.type()).thenReturn("file");
+        when(skippedVerifier.verify(any(), any(), any()))
+                .thenReturn(VerificationResult.skipped("file", "权限不足，无法读取产物"));
+
+        LlmJudgeVerifier judge = mock(LlmJudgeVerifier.class);
+        when(judge.judge(any(), anyString(), anyString(), any(), any()))
+                .thenAnswer(inv -> new VerificationVerdict(true, "已完成", "目标",
+                        (List<VerificationResult>) inv.getArgument(3)));
+
+        Plan plan = new Plan("生成配置", List.of(
+                new Plan.PlanStep(1, "file", "写出 config.yml", "config.yml", true,
+                        new Plan.VerifySpec("file", null, "config.yml", null))), true);
+        CoreProperties properties = new CoreProperties(12, 30, 30, -1, false, 4, 300, 3, 2,
+                "reactor", true, 120, 500, 0.3);
+        VerificationChain chain = new VerificationChain(List.of(skippedVerifier), judge, properties);
+
+        VerificationVerdict verdict = chain.verify(plan, ctx(), "生成配置", "日志",
+                mock(AgentEventPublisher.class));
+
+        assertFalse(verdict.done(), "声明的客观校验全部被跳过时，不能仅凭主观判定宣布达成");
+        assertTrue(verdict.continueGoal().contains("证据缺口"), "应把无法验证的项带回下一轮");
+    }
+
+    @Test
     void testNoVerifySpec_NoObjectiveSignal() {
         LlmJudgeVerifier judge = mock(LlmJudgeVerifier.class);
         when(judge.judge(any(), anyString(), anyString(), any(), any()))

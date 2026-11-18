@@ -13,6 +13,7 @@ import com.lucky.agent.core.models.Engine;
 import com.lucky.agent.core.models.Plan;
 import com.lucky.agent.core.models.dto.EngineRunResult;
 import com.lucky.agent.core.runtime.gateway.EngineModelGateway;
+import com.lucky.agent.core.runtime.gateway.ModelGateway;
 import com.lucky.agent.core.util.planactask.ActScheduler;
 import com.lucky.agent.core.util.planactask.AskSuspender;
 import com.lucky.agent.core.util.planactask.PlanGenerator;
@@ -34,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -75,9 +78,9 @@ class OrchestratorTest {
         ConversationStateManager.SessionState state = mock(ConversationStateManager.SessionState.class);
         when(state.messages()).thenReturn(new java.util.concurrent.CopyOnWriteArrayList<>());
         when(stateManager.session(any())).thenReturn(state);
-        return new Orchestrator(engine, stateManager,
+        return new Orchestrator(new EngineModelGateway(engine), stateManager,
                 new PlanGenerator(), new PlanValidator(),
-                new Replanner(engine), new TaskProgressTracker(), chain,
+                new Replanner(new EngineModelGateway(engine)), new TaskProgressTracker(), chain,
                 mock(LoopMemoryManager.class), props, suspender,
                 new StepLimitGuard(props.planMaxSteps(), props.actMaxSteps()),
                 new EarlyStopPolicy(props.earlyStopConfidenceThreshold()),
@@ -113,6 +116,43 @@ class OrchestratorTest {
                 mock(AgentEventPublisher.class));
 
         assertEquals("max_iterations", r.status());
+    }
+
+    // ---------- 1b. 模型调用必须经统一网关 ----------
+    @Test
+    void testPlanAndActGoThroughModelGateway() {
+        ModelGateway gateway = mock(ModelGateway.class);
+        when(gateway.call(any(), eq(Phase.PLAN), anyString()))
+                .thenReturn(EngineRunResult.of(SESSION, Phase.PLAN, planJson(), 0, "m", "success"));
+        when(gateway.call(any(), eq(Phase.ACT), anyString()))
+                .thenReturn(EngineRunResult.error(SESSION, Phase.ACT, "执行失败"));
+
+        VerificationChain chain = mock(VerificationChain.class);
+        when(chain.verify(any(), any(), anyString(), anyString(), any()))
+                .thenReturn(new VerificationVerdict(false, "未完成", "继续", List.of()));
+        Orchestrator orch = orchestrator(gateway, chain, props(2, 0), mock(AskSuspender.class));
+
+        orch.run(new SessionRef(SESSION, "u-1", "ws-1"), ctx(PermissionLevel.FULL),
+                mock(AgentEventPublisher.class));
+
+        verify(gateway, atLeastOnce()).call(any(), eq(Phase.PLAN), anyString());
+        verify(gateway, atLeastOnce()).call(any(), eq(Phase.ACT), anyString());
+    }
+
+    private Orchestrator orchestrator(ModelGateway gateway, VerificationChain chain,
+                                      CoreProperties props, AskSuspender suspender) {
+        ConversationStateManager stateManager = mock(ConversationStateManager.class);
+        ConversationStateManager.SessionState state = mock(ConversationStateManager.SessionState.class);
+        when(state.messages()).thenReturn(new java.util.concurrent.CopyOnWriteArrayList<>());
+        when(stateManager.session(any())).thenReturn(state);
+        return new Orchestrator(gateway, stateManager,
+                new PlanGenerator(), new PlanValidator(),
+                new Replanner(gateway), new TaskProgressTracker(), chain,
+                mock(LoopMemoryManager.class), props, suspender,
+                new StepLimitGuard(props.planMaxSteps(), props.actMaxSteps()),
+                new EarlyStopPolicy(props.earlyStopConfidenceThreshold()),
+                new ActScheduler(gateway),
+                mock(TaskScheduler.class));
     }
 
     // ---------- 2. 重试超限提前终止 ----------
@@ -343,9 +383,9 @@ class OrchestratorTest {
         ConversationStateManager.SessionState state = mock(ConversationStateManager.SessionState.class);
         when(state.messages()).thenReturn(new java.util.concurrent.CopyOnWriteArrayList<>());
         when(stateManager.session(any())).thenReturn(state);
-        return new Orchestrator(engine, stateManager,
+        return new Orchestrator(new EngineModelGateway(engine), stateManager,
                 new PlanGenerator(), new PlanValidator(),
-                new Replanner(engine), new TaskProgressTracker(), chain,
+                new Replanner(new EngineModelGateway(engine)), new TaskProgressTracker(), chain,
                 mock(LoopMemoryManager.class), props, suspender,
                 new StepLimitGuard(props.planMaxSteps(), props.actMaxSteps()),
                 new EarlyStopPolicy(props.earlyStopConfidenceThreshold()),

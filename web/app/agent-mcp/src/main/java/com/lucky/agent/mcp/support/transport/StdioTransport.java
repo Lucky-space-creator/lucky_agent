@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -87,8 +88,11 @@ public class StdioTransport implements McpTransport {
         if (def.args() != null) {
             command.addAll(def.args());
         }
+        // Windows 下 npx/npm 等是 .cmd 包装器，ProcessBuilder 直接启动会报
+        // CreateProcess error=2（找不到可执行文件，实测踩过）；需经 cmd /c 转一手。
+        List<String> launch = wrapForWindows(command, isWindows());
         try {
-            ProcessBuilder builder = new ProcessBuilder(command);
+            ProcessBuilder builder = new ProcessBuilder(launch);
             if (def.env() != null && !def.env().isEmpty()) {
                 builder.environment().putAll(def.env());
             }
@@ -107,11 +111,53 @@ public class StdioTransport implements McpTransport {
             Thread errDrain = new Thread(this::drainStderr, "mcp-stdio-err-" + def.id());
             errDrain.setDaemon(true);
             errDrain.start();
-            log.info("MCP stdio 已启动：{} {}", def.id(), String.join(" ", command));
+            log.info("MCP stdio 已启动：{} {}", def.id(), String.join(" ", launch));
         } catch (IOException e) {
             closed = true;
             throw new IllegalStateException("启动 MCP 子进程失败：" + def.id(), e);
         }
+    }
+
+    /**
+     * Windows 下把 shell 脚本型命令（npx/npm/pnpm/yarn 或 .cmd/.bat）包成 {@code cmd /c ...}。
+     *
+     * <p>为什么只在 Windows 且仅这几类命令上包：.exe 可被 {@link ProcessBuilder} 直接解析，
+     * 统一包 cmd 会改动引号语义、影响含空格路径；而 .cmd/.bat 不经 cmd 解释则直接
+     * CreateProcess error=2。{@code windows} 显式传入是为了让单测能覆盖两个平台分支。</p>
+     *
+     * @param command 原始命令（首元素为可执行文件）
+     * @param windows 是否 Windows
+     * @return 可直接交给 ProcessBuilder 的命令
+     */
+    static List<String> wrapForWindows(List<String> command, boolean windows) {
+        if (!windows || command == null || command.isEmpty()) {
+            return command;
+        }
+        String exe = command.get(0);
+        if (exe == null || exe.isBlank()) {
+            return command;
+        }
+        String lower = exe.toLowerCase(Locale.ROOT);
+        if (lower.equals("cmd") || lower.equals("cmd.exe")) {
+            return command;
+        }
+        boolean shellScript = lower.endsWith(".cmd") || lower.endsWith(".bat")
+                || lower.equals("npx") || lower.equals("npm")
+                || lower.equals("pnpm") || lower.equals("yarn");
+        if (!shellScript) {
+            return command;
+        }
+        List<String> wrapped = new ArrayList<>(command.size() + 2);
+        wrapped.add("cmd");
+        wrapped.add("/c");
+        wrapped.addAll(command);
+        return wrapped;
+    }
+
+    /** 运行平台判定（独立方法便于测试替换语义，不读实例状态）。 */
+    static boolean isWindows() {
+        String os = System.getProperty("os.name");
+        return os != null && os.toLowerCase(Locale.ROOT).contains("win");
     }
 
     @Override

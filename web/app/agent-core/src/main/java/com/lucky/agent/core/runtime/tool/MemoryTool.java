@@ -62,7 +62,9 @@ public class MemoryTool implements RuntimeTool {
         if ("record".equalsIgnoreCase(action)) {
             Map<String, Object> structured = new LinkedHashMap<>();
             structured.put(MemoryPort.Fields.GOAL, ctx.goal());
-            memory.recordLongTerm(ctx.sessionId(), call.arg("content"), structured);
+            // 必须走带 SessionRef 的重载：单参重载没有工作空间定位，桥接实现（SpringMemoryPort）
+            // 刻意做成空操作以免把记忆落到错误项目分组。用单参会让「已沉淀」变成假成功。
+            memory.recordLongTerm(ctx.ref(), call.arg("content"), structured);
             return ExecutionResult.success("已沉淀长期记忆");
         }
         return ExecutionResult.failure("未知 action: " + action);

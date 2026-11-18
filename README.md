@@ -220,7 +220,7 @@ cd web/app && mvn -o test
 
 主循环体只剩三步，**不含任何拆解、验证、记忆、安全阀的分支判断**（原 `Orchestrator.run()` 240 行 → `ThinAgentLoop.run()` 64 行，↓ 73%）。完整方案见 [`resources/主循环重构方案.md`](./resources/主循环重构方案.md)。默认 `reactor` 主环保持不变，切换 `core.orchestrator-mode: thin` 启用（strangler 迁移，可随时回滚）。
 
-`reactor` / `langgraph` / `thin` 三个主循环**共用同一套运行时**（同一份验证链、记忆策略、早停语义、四级预算与模型网关），因此不存在「三份实现各自漂移」的问题。
+`reactor` / `langgraph` / `thin` 三个主循环**共用运行时装配**（`RuntimeSessionFactory`、`AgentRuntime`、中间件链、验证器、记忆端口、四级预算与模型网关）。**达成度判定尚未完全收敛**：`reactor` 用 `EarlyStopPolicy` + `LoopMemoryManager`，`thin` / `langgraph` 委托 `LoopController`，两套口径并存——这是 thin 灰度迁移的收口项，不是「三份实现各自漂移」，但也不宜说成已完全统一。
 
 ### 验收指标（可复现）
 
@@ -266,9 +266,9 @@ cd web/app && mvn -o test
 ## 📌 当前边界
 
 - 当前以 **Web 端 Agent** 为主交互；CLI Agent 后续阶段接入（复用同一内核/配置/记忆）。
-- `langgraph` 编排模式与 `reactor` 语义等价；`thin` 为薄主循环模式。三者**共用同一套运行时**（验证链、记忆策略、早停语义、四级预算、模型网关），默认 `reactor`。
+- `langgraph` 编排模式与 `reactor` 语义等价；`thin` 为薄主循环模式。三者共用运行时装配（验证链、记忆端口、四级预算、模型网关），默认 `reactor`；**达成度判定仍是两套口径**（`reactor` 自有早停/记忆管理 vs `thin` / `langgraph` 的 `LoopController`），属于 thin 灰度收口项。
 - 新增 `thin`（薄主循环 + 厚运行时）编排模式：主循环仅三步，拆解/验证/记忆/预算外置为运行时组件；默认关闭，`core.orchestrator-mode: thin` 启用。
-- 模型调用侧韧性（指数退避 + 抖动 + 三态熔断）经 `ModelGateway` 统一提供，`reactor` 的 ACT 调度、`langgraph`、`thin` 三处均生效。
+- 模型调用侧韧性（指数退避 + 抖动 + 三态熔断）经 `ModelGateway` 统一提供；`reactor` 的 PLAN 分析、逐步骤 ACT、重规划与直连 ACT，以及 `langgraph`、`thin` 全部经此调用。
 - 记忆写入型工具（`memory.save` 等）默认不开放，仅框架自动生成 + `memory.search/read` 只读查阅；外部知识图谱/向量检索在后续阶段接入。
 - 客观验证默认开启（`core.verification-enabled`）。
 - API Key 已加密落盘（D8），密钥文件为本机私有、不入库。

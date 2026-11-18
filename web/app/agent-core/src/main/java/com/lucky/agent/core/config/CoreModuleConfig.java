@@ -3,7 +3,6 @@ package com.lucky.agent.core.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lucky.agent.common.constant.WorkspaceDirs;
 import com.lucky.agent.common.contract.LifecycleHook;
-import com.lucky.agent.core.models.Engine;
 import com.lucky.agent.core.models.PlanValidator;
 import com.lucky.agent.core.util.compact.CompactionPipeline;
 import com.lucky.agent.core.util.compact.FiveLevelCompactionPipeline;
@@ -117,10 +116,10 @@ public class CoreModuleConfig {
         return new PlanGenerator();
     }
 
-    /** 重规划器。 */
+    /** 重规划器（经 ModelGateway，与 PLAN/ACT 同源享受重试与熔断）。 */
     @Bean
-    public Replanner replanner(Engine engine) {
-        return new Replanner(engine);
+    public Replanner replanner(ModelGateway modelGateway) {
+        return new Replanner(modelGateway);
     }
 
     /** ACT 阶段调度器（经 ModelGateway，复用模型调用侧的重试/熔断韧性）。 */

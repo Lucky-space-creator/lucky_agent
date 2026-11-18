@@ -10,7 +10,6 @@ import com.lucky.agent.core.repository.SubAgentIntent;
 import com.lucky.agent.core.repository.SubAgentResult;
 import com.lucky.agent.core.util.engine.EarlyStopPolicy;
 import com.lucky.agent.core.util.engine.StepLimitGuard;
-import com.lucky.agent.core.models.Engine;
 import com.lucky.agent.core.models.Plan;
 import com.lucky.agent.core.models.PlanValidator;
 import com.lucky.agent.core.models.dto.EngineRunResult;
@@ -22,6 +21,7 @@ import com.lucky.agent.common.contract.SubAgentSpec;
 import com.lucky.agent.core.util.runtime.AgentEventPublisher;
 import com.lucky.agent.core.util.runtime.ConversationStateManager;
 import com.lucky.agent.core.runtime.budget.RunOverrides;
+import com.lucky.agent.core.runtime.gateway.ModelGateway;
 import com.lucky.agent.core.util.runtime.RunBudget;
 import com.lucky.agent.core.util.subagent.TaskProgressTracker;
 import com.lucky.agent.core.util.subagent.TaskScheduler;
@@ -73,7 +73,14 @@ import java.util.Optional;
         havingValue = "reactor", matchIfMissing = true)
 public class Orchestrator implements AgentOrchestrator {
 
-    private final Engine engine;
+    /**
+     * 模型调用统一入口（CircuitBreaker(Retry(Engine))）。
+     *
+     * <p>此前这里注入的是裸 {@link com.lucky.agent.core.models.Engine}，导致 reactor 的
+     * PLAN 分析与逐步骤 ACT 绕过重试/熔断，只有直连 ACT 经 ActScheduler 受保护——
+     * 「模型侧韧性只实现一次」在默认模式下并不成立。改注入网关后三条调用点同源。</p>
+     */
+    private final ModelGateway modelGateway;
     private final ConversationStateManager stateManager;
     private final PlanGenerator planGenerator;
     private final PlanValidator planValidator;
@@ -89,7 +96,7 @@ public class Orchestrator implements AgentOrchestrator {
     /** 子代理调度器（仅 core.subagent-enabled=true 且有 subagents 声明时使用；否则不参与）。 */
     private final TaskScheduler subAgentScheduler;
 
-    public Orchestrator(Engine engine, ConversationStateManager stateManager,
+    public Orchestrator(ModelGateway modelGateway, ConversationStateManager stateManager,
                         PlanGenerator planGenerator, PlanValidator planValidator, Replanner replanner,
                         TaskProgressTracker coreTaskProgressTracker,
                         VerificationChain verificationChain,
@@ -100,7 +107,7 @@ public class Orchestrator implements AgentOrchestrator {
                         EarlyStopPolicy earlyStopPolicy,
                         ActScheduler actScheduler,
                         TaskScheduler subAgentScheduler) {
-        this.engine = engine;
+        this.modelGateway = modelGateway;
         this.stateManager = stateManager;
         this.planGenerator = planGenerator;
         this.planValidator = planValidator;
@@ -524,7 +531,7 @@ public class Orchestrator implements AgentOrchestrator {
 
     /** B: LLM 分析（PLAN），非法计划重规划一次；返回「步骤 + 子代理声明」两类决策。 */
     private Analysis analyze(ConversationCtx ctx, String goal, AgentEventPublisher publisher) {
-        EngineRunResult planResult = engine.run(withSuppress(ctx, Phase.PLAN, goal), Phase.PLAN, goal).block();
+        EngineRunResult planResult = modelGateway.call(withSuppress(ctx, Phase.PLAN, goal), Phase.PLAN, goal);
         if (planResult == null || planResult.error() != null) {
             return new Analysis(null, List.of(), "");
         }
@@ -558,7 +565,7 @@ public class Orchestrator implements AgentOrchestrator {
         publisher.publish(ctx.sessionId(), AgentEvent.progress(ctx.sessionId(),
                 "【重规划】首次计划不可用（" + replanReason + "），正在重新规划一次…"));
         EngineRunResult replanResult = replanner.replan(withSuppress(ctx, Phase.PLAN, goal), goal,
-                replanReason).block();
+                replanReason);
         if (replanResult != null && replanResult.error() == null) {
             String replanRaw = replanResult.finalText() == null ? "" : replanResult.finalText();
             Plan replan = planGenerator.parse(replanRaw).orElse(null);
@@ -602,7 +609,7 @@ public class Orchestrator implements AgentOrchestrator {
                     sleepQuietly(backoffMs(attempt));
                 }
                 state.appendMessage(UserMessage.from(t.title()));
-                r = engine.run(withSuppress(ctx, Phase.ACT, t.title()), Phase.ACT, t.title()).block();
+                r = modelGateway.call(withSuppress(ctx, Phase.ACT, t.title()), Phase.ACT, t.title());
                 if (r != null && r.error() == null && !isSuspending(r)) {
                     break;
                 }

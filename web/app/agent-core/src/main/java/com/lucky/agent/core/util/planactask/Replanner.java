@@ -2,19 +2,21 @@ package com.lucky.agent.core.util.planactask;
 
 import com.lucky.agent.common.constant.Phase;
 import com.lucky.agent.common.dto.ConversationCtx;
-import com.lucky.agent.core.models.Engine;
 import com.lucky.agent.core.models.dto.EngineRunResult;
-import reactor.core.publisher.Mono;
+import com.lucky.agent.core.runtime.gateway.ModelGateway;
 
 /**
  * 重规划器：计划非法时触发重新规划（R3 闭环）。
+ *
+ * <p>经 {@link ModelGateway} 调用模型，与 PLAN / ACT 同源享受重试、退避与熔断；
+ * 此前直接调用裸 Engine，重规划这一条路径会绕过模型侧韧性。</p>
  */
 public class Replanner {
 
-    private final Engine engine;
+    private final ModelGateway modelGateway;
 
-    public Replanner(Engine engine) {
-        this.engine = engine;
+    public Replanner(ModelGateway modelGateway) {
+        this.modelGateway = modelGateway;
     }
 
     /**
@@ -25,8 +27,8 @@ public class Replanner {
      * @param reason 重新规划原因
      * @return 重规划结果
      */
-    public Mono<EngineRunResult> replan(ConversationCtx ctx, String goal, String reason) {
-        return engine.run(ctx.withPhase(Phase.PLAN), Phase.PLAN,
+    public EngineRunResult replan(ConversationCtx ctx, String goal, String reason) {
+        return modelGateway.call(ctx.withPhase(Phase.PLAN), Phase.PLAN,
                 "上轮计划非法（" + reason + "），请重新产出合法计划：" + goal);
     }
 }

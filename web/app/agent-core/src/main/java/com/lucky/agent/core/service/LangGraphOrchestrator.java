@@ -604,7 +604,7 @@ public class LangGraphOrchestrator implements AgentOrchestrator {
             return plan;
         }
         EngineRunResult replanResult = replanner.replan(ctx, goal,
-                plan == null ? "无法解析计划" : String.join(";", planValidator.validate(plan))).block();
+                plan == null ? "无法解析计划" : String.join(";", planValidator.validate(plan)));
         if (replanResult != null && replanResult.error() == null) {
             return planGenerator.parse(replanResult.finalText()).orElse(null);
         }
