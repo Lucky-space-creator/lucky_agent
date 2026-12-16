@@ -9,17 +9,48 @@ Lucky Agent 是一个运行在**用户本机**的 Agent 框架：它只负责 Ag
 
 ---
 
+## 🌐 在线体验
+
+**线上体验地址：<http://39.96.59.50:8080/>**（公开演示，无需登录，直接打开）
+
+当前线上实例以**体验模式**运行（共享单用户）：
+
+- 工作区固定为「体验项目」（由 `demo/experience-project/` 初始化：零依赖待办应用，内置 `node test.js` 与 `test.html` 自测，初始 3 passed / 2 failed，供 Agent 修复体验）；
+- 写/删/改/命令均需用户审批，计划级审批 + 单次操作预览；命令经 Linux `bwrap` 隔离，仅可读写演示项目目录；
+- 每日 **10000 tokens** 配额（input + output 合计，Asia/Shanghai 自然日重置），超额返回 `QUOTA_EXCEEDED`；
+- 体验模式下 Skill / MCP 可查看、使用、创建：平台预置只读不可改删，用户自建 Skill + MCP 合计上限 **10** 个；
+- 设置、模型、工作流、外部 Hook 等管理接口按白名单禁用；页面隐藏设置/工作流/定时任务入口（Skill / MCP 插件页已开放）。
+
+> ⚠️ 该地址是公开的共享演示实例，任何拿到链接的人都能访问与消耗当日配额；**请勿输入个人敏感信息**。线上演示为临时实例，可能随时调整或下线。
+
+> 本地默认仍以安全模式启动（`server.address=127.0.0.1` + 一次性访问链接/Cookie 鉴权）。线上演示为了免登录访问，显式关闭了 Web 访问鉴权并开放了公网端口，属于演示配置，不是默认部署方式。
+
+---
+
 ## ✨ 特性
 
 - **本机优先（零托管）**：会话、记忆、文件、配置全部存放于本机 `~/.lucky_agent`，天然不接触用户内容。
+- **安全基线**：默认只监听 `127.0.0.1`；一次性访问链接换取 HttpOnly Cookie（脚本用 `X-Lucky-Token`）；Host/Origin 校验、CSP 等安全响应头；API Key AES-GCM 加密且失败即拒绝落盘；敏感路径读保护；命令白名单与输出上限；TRACE 禁用。
+- **体验模式（Batch T）**：可一键切换为共享单用户演示环境——独立体验工作区与会话/记忆目录、HTTP 管理面白名单、内核隔离（外部 Hook、子代理、后台记忆任务禁用）、计划审批 + 操作预览、每日 token 配额、Linux `bwrap` 命令文件隔离。
 - **REACT 主回环编排**：分析 → 拆分步骤/子代理 → 执行 → 客观验证 → 达成度判定 → 记忆管理 → 再分析，全程安全阀（最大迭代/回合/token）兜底。
 - **多 Agent 子代理（按需启用）**：极高复杂任务可在 PLAN 阶段声明 `subagents`，框架启动**隔离子代理**（独立会话上下文、工具白名单、受限预算、只回摘要），结果回灌主链路继续推进进度；默认单 Agent，开关 `core.subagent-enabled` 开启。
 - **客观验证链**：步骤可声明 `verify`（文件存在/内容断言、构建/测试/命令退出码），以客观信号为准，不依赖模型自述。
 - **硬性权限边界**：执行臂强制权限级别（只读/修改/全部）+ `deny > ask > allow` 规则链；高危操作先 ASK 确认，重启可恢复。
 - **记忆系统（Claude Code 式分层 + 双轨）**：md 轨按「用户级 + 本地级（工作空间）」维护精炼记忆与索引（`MEMORY.md`，四类分类 user/feedback/project/reference），JSONL 轨按工作空间分组保留原始事实带；每一轮会话收尾异步 LLM 增量合并，`Dream` 定时合成（合并/去重/修剪，矛盾以时间近者优先）；记忆预取选择器每轮按目标挑出最相关条目注入，同会话去重；`memory.search/read` 只读工具按需查阅。
 - **五级上下文压缩**：上下文接近阈值自动触发 `FiveLevelCompactionPipeline`——工具结果裁剪（Microcompact）→ 滑动窗口（Snip）→ 摘要下沉（Reactive），全程由 `PreservedSegment` 保全系统提示/最近 N 轮/关键结果，连续失败由熔断器（TokenCircuitBreaker）兜底；压缩前的执行结论再沉淀为长期记忆，支撑主回环多轮自纠。
-- **工具与 Skill**：文件/Shell/Skill/MCP 统一网关；Skill 按需注入（渐进披露），按扩展名自动判语言。
+- **工具与 Skill**：文件/Shell/Skill/MCP 统一网关；Skill 按需注入（渐进披露），按扩展名自动判语言；前端「插件」页支持 Skill / MCP 的查看、启停、新增、编辑、上传与授权。
 - **提示词分层**：基座（`LUCKY.md`，可改即生效）+ 人格 + 阶段指令 + 权限约束 + 记忆召回，静态/动态分界。
+
+---
+
+## 🆕 近期更新（2026-12）
+
+| 时间 | 更新 |
+|---|---|
+| 2026-12-16 | 线上体验站：`http://39.96.59.50:8080/`（公开免登录，体验模式运行，已初始化体验项目）；线上开放 Skill / MCP 的展示、使用、创建（平台预置只读，用户自建 Skill + MCP 合计 ≤ 10）；优化 Skill 新增/编辑弹窗（分区布局、触发词标签预览、模板填充、行数/字符统计、底部粘性操作栏）。 |
+| 2026-12-15 | 体验模式（Batch T）落地：`lucky.experience.*` 配置、体验工作区与 `demo/experience-project` 演示项目、HTTP 管理面白名单、体验会话/记忆隔离与后台 Dream/Sweeper/预取禁用、每日 10000 tokens「预留→结算」硬上限与 429 `QUOTA_EXCEEDED`、计划审批门（默认 reactor 主循环）与操作预览、前端体验 UI（额度显示/重置/隐藏设置/管理入口）、重置清理体验数据、模型锁定、Linux bwrap 命令文件隔离。 |
+| 2026-12-15 | 上线安全基线：M0' 止血（固定 `127.0.0.1`、移除明文 Key 回显接口、Key 加密 fail-closed、移除模型回复正文日志、移除硬编码记忆模型 id）与 M1' 安全基线（一次性 code 换 Cookie、`X-Lucky-Token`、Host/Origin 校验、安全响应头、命令白名单、敏感路径 DENY、记忆索引大小写冲突修复、放行绑定摘要、禁用 TRACE），并补充对应单元测试。 |
+| 2026-12-15 | 部署验收：阿里云 ECS 上以 JDK 21 运行，前端由后端托管；已验证体验状态、工作区隔离、管理接口 403、Skill/MCP 创建与 10 个上限、Skill 编辑器浏览器端交互（CDP）。 |
 
 ---
 
@@ -28,6 +59,7 @@ Lucky Agent 是一个运行在**用户本机**的 Agent 框架：它只负责 Ag
 ```
 lucky_agent/
 ├── lucky / lucky.bat / lucky.sh   # 一键启动脚本（Windows / bash）
+├── demo/experience-project/      # 体验模式演示项目（零依赖待办应用 + test.js / test.html 自测）
 ├── LICENSE
 └── web/
     ├── app/                       # 后端（Maven 多模块，Java 21 + Spring Boot 3）
@@ -57,8 +89,10 @@ lucky_agent/
 | `settings.json`      | 全局设置（模型端点 + 推理深度；**API Key 已 AES-GCM 加密落盘**）                                             |
 | `config/`            | 账号 / 工作空间注册表 / 加密密钥 / Skill 状态                                                           |
 | `memory/`            | 记忆：`md/`（用户级 + `<工作空间全路径>/` 本地级分层条目与 MEMORY.md 索引）+ `{userId}/{工作空间}_ws/mem.jsonl` 原始事实带 |
-| `skills/`            | 全局（平台级）Skill 库                                                                           |
+| `skills/`            | 用户自建 Skill 库（平台预置 Skill 为只读来源）                                                          |
+| `mcp/`               | 用户自建 MCP Server 配置（`<id>/meta.json`）                                                       |
 | `agent/sessions/`    | 会话历史（JSONL + 元数据）                                                                        |
+| `experience/`        | 体验模式数据：`workspace/experience-demo`（体验项目）、`sessions/`（体验会话）、`quota.json`（每日配额）                    |
 | `logs/audit.jsonl`   | 操作审计日志                                                                                   |
 | `rollback/` `trash/` | 回滚快照 / 回收站                                                                               |
 | `workspace/`         | 内置默认工作空间（用户产物）                                                                           |
@@ -95,12 +129,28 @@ lucky.bat
 
 首次运行会自动：`mvn package` 构建后端 → `npm ci && npm run build` 构建前端 → 启动服务。
 
-浏览器访问 **http://127.0.0.1:8080**（默认监听本机；可用 `LUCKY_HOST` / `LUCKY_PORT` 覆盖端口）。
+- 默认只监听 **127.0.0.1:8080**；端口可用 `LUCKY_PORT` 覆盖，监听地址不再支持 `LUCKY_HOST`（固定回环，避免误暴露到公网）。
+- 启动后控制台会打印一次性访问链接（默认 code 60 秒有效、用后即焚），浏览器打开该链接即可换取 HttpOnly Cookie 会话；脚本/自动化请求使用 `~/.lucky_agent/config/web-access-token` 作为 `X-Lucky-Token` 头。详细安全配置见 `lucky.web.security.*`。
 
 ### 首次配置
-1. 启动后在界面「设置」中添加模型端点（`endpointUrl` + `apiKey` + `modelName`），并选择推理深度。
+1. 启动后在界面「设置」中添加模型端点（`endpointUrl` + `apiKey` + `modelName`），并选择推理深度；API Key 会加密落盘且不在页面回显已保存值。
 2. 基座提示词可直接编辑 `~/.lucky_agent/LUCKY.md`，保存即生效。
 3. 如需隔离子代理，将后端 `application.yml` 的 `core.subagent-enabled` 设为 `true`。
+
+### 开启体验模式（可选）
+体验模式默认关闭。开启后可快速准备一个受控的演示环境（本地或发布演示）：
+
+```bash
+# 在仓库根目录/部署目录按需传入绝对路径
+java -jar web/app/agent-web/target/agent-web-1.0.0.jar \
+  --lucky.experience.enabled=true \
+  --lucky.experience.plan-approval=true \
+  --lucky.experience.daily-token-limit=10000 \
+  --lucky.experience.demo-template=/绝对路径/demo/experience-project
+```
+
+开启后会自动把演示模板复制到 `~/.lucky_agent/experience/workspace/experience-demo` 并注册为「体验项目」工作区；重置体验项目可在页面顶部点击「重置体验项目」（清理体验工作区/会话/回滚/回收站，不重置当日配额）。
+体验模式下默认仍启用 Web 访问鉴权；如需做公开免登录演示，需显式追加 `--lucky.web.security.enabled=false` 并自行评估公网暴露风险（线上演示实例即采用该配置）。
 
 ---
 
@@ -138,7 +188,9 @@ cd web/app && mvn -o test
 - **对话/Agent 执行**：直接在聊天框描述目标；简单问题即时回答，复杂任务自动规划。
 - **拆解方式（B 节点决策）**：普通拆分→`steps`（同一 Agent 分步执行）；高复杂度独立子问题→`subagents`（隔离子代理，需开启开关）。
 - **文件**：文件页可浏览目录、语法高亮预览、行内编辑与保存。
-- **高危操作**：删除/执行等会触发确认，可在设置调整权限级别。
+- **插件（Skill / MCP）**：侧栏「插件」页可查看、启停、新建/编辑 Skill 与 MCP、上传包、授权 MCP；体验模式下平台预置 Skill 只读，用户自建 Skill + MCP 合计最多 10 个。
+- **高危操作**：删除/执行等会触发确认，可在设置调整权限级别；体验模式额外启用**计划审批**（PLAN 产出可执行计划后先确认）与**单次操作预览**。
+- **体验项目**：`demo/experience-project/` 提供零依赖待办应用和 `node test.js` / `test.html` 自测，可直接让 Agent 修复初始失败的 2 个断言。
 
 ---
 
@@ -165,6 +217,9 @@ cd web/app && mvn -o test
 | 人格 | `~/.lucky_agent/config/persona.json` | 角色 / 语气 / 行为参数 |
 | 权限规则 | `~/.lucky_agent/config/` | deny > ask > allow 规则链 |
 | 记忆 | `application.yml` 的 `memory.md.*` | 预取开关/TopK/索引上限/Dream 周期与阈值 |
+| Web 访问安全 | `lucky.web.security.*` | 默认开启；一次性 code/Cookie、`X-Lucky-Token`、Host/Origin 白名单、安全头；`code-ttl-sec` 可调，`enabled=false` 仅用于公开演示，慎用 |
+| 体验模式 | `lucky.experience.*` | 默认关闭；`daily-token-limit`（默认 10000）、`reset-zone`（默认 Asia/Shanghai）、`demo-template`、`model` 模型锁定、`max-tokens-per-call`、`plan-approval` |
+| 公网演示白名单 | `lucky.web.security.extra-allowed-hosts` | 逗号分隔的额外 Host/Origin 主机（`.` 开头为后缀，如 `.trycloudflare.com`、`.lhr.life`），仅隧道演示时使用 |
 
 > API Key 存于用户本机 `settings.json`，已按 D8 以 AES-GCM 加密落盘（明文不写盘）；请勿将密钥文件提交到版本库。
 
@@ -272,6 +327,9 @@ cd web/app && mvn -o test
 - 记忆写入型工具（`memory.save` 等）默认不开放，仅框架自动生成 + `memory.search/read` 只读查阅；外部知识图谱/向量检索在后续阶段接入。
 - 客观验证默认开启（`core.verification-enabled`）。
 - API Key 已加密落盘（D8），密钥文件为本机私有、不入库。
+- **体验模式当前限制**：计划审批门目前仅接入默认 `reactor` 主循环，`langgraph` / `thin` 待对齐；执行后逐步骤「完成度不佳」标注尚未接入（计划卡片会标出「未声明客观校验/完成度弱」）；体验模式的命令文件隔离使用 Linux `bwrap`，Windows 本机暂无等效 OS 隔离（仅命令策略 + 工作区 cwd 约束）。
+- **定时任务**：当前 `TasksView` 为前端预览占位页，尚未接入后端调度；体验模式隐藏该入口。
+- 线上公开演示为临时实例，默认关闭访问鉴权、开放公网 8080；正式自托管请保持默认鉴权与回环监听，远程访问应配合反向代理/TLS 等显式方案。
 
 ---
 
